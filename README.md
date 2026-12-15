@@ -8,7 +8,23 @@ The setting applies to all Bluetooth devices in your user session. It needs no d
 
 ## Set it up
 
-Run these commands as your desktop user on Omarchy with WirePlumber 0.5.
+Choose the installer or the manual steps below. Run as your desktop user on Omarchy with WirePlumber 0.5, **without `sudo`**. Both methods restart WirePlumber, briefly interrupting audio.
+
+### Quick install
+
+```bash
+git clone https://github.com/ukercode/omarchy-bluetooth-multipoint.git
+cd omarchy-bluetooth-multipoint
+bash install.sh
+```
+
+The [installer](install.sh) writes the WirePlumber fragment, disables `mpris-proxy.service` if enabled or running, and restarts WirePlumber. Save the previous proxy state if printed for [rollback](#undo-the-workaround). The [mpv plugin](#optional-headset-playpause-controls-for-mpv) is optional and installed separately.
+
+You can rerun the installer with an identical fragment. If the file differs, even by comments, the installer stops before changing services. Review the existing file rather than overwriting it.
+
+Reconnect the headphones to the laptop, select them as the stereo output, and [test the handoff](#test-the-handoff).
+
+## Manual installation
 
 ### 1. Check for an existing Bluetooth media proxy
 
@@ -28,8 +44,9 @@ If the unit is missing or already disabled and inactive, skip that command.
 ### 2. Enable the dummy player
 
 ```bash
-mkdir -p ~/.config/wireplumber/wireplumber.conf.d
-cat > ~/.config/wireplumber/wireplumber.conf.d/60-bluez-dummy-avrcp.conf <<'EOF'
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d"
+mkdir -p "$config_dir"
+cat > "$config_dir/60-bluez-dummy-avrcp.conf" <<'EOF'
 monitor.bluez.properties = {
   bluez5.dummy-avrcp-player = true
 }
@@ -82,7 +99,7 @@ Tested on Omarchy with Intel AX201 Bluetooth, BlueZ 5.88, PipeWire 1.6.12, WireP
 Remove the configuration fragment and restart WirePlumber:
 
 ```bash
-rm ~/.config/wireplumber/wireplumber.conf.d/60-bluez-dummy-avrcp.conf
+rm "${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d/60-bluez-dummy-avrcp.conf"
 systemctl --user restart wireplumber.service
 ```
 
@@ -92,6 +109,8 @@ Restore the proxy according to the two results you noted earlier:
 | --- | --- |
 | Enabled and active | `systemctl --user enable --now mpris-proxy.service` |
 | Enabled but inactive | `systemctl --user enable mpris-proxy.service` |
+| Enabled-runtime and active | `systemctl --user enable --runtime --now mpris-proxy.service` |
+| Enabled-runtime but inactive | `systemctl --user enable --runtime mpris-proxy.service` |
 | Disabled but active | `systemctl --user start mpris-proxy.service` |
 | Disabled and inactive, or missing | None |
 
