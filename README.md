@@ -1,123 +1,106 @@
-# Bluetooth multipoint handoff on Omarchy
+# Omarchy Bluetooth Multipoint
 
-If your headphones play audio from Omarchy, switch to your phone, then stay silent when you pause the phone and resume the laptop, try enabling **PipeWire’s dummy AVRCP player**.
+A simple workaround for Bluetooth multipoint audio handoff on Omarchy Linux using PipeWire's built-in dummy AVRCP player.
 
-In our tests, the headphones stayed connected and Linux showed an active, unmuted stereo output. This workaround restored audio without disconnecting the phone or disabling Android’s **Media audio** or **Phone calls** options.
+## The problem
 
-The setting applies to all Bluetooth devices in your user session. It needs no device address, per-app rule, or background script. We tested it with Soundcore Q11i headphones; other multipoint devices may handle switching differently.
+Bluetooth audio not playing after mobile device handoff
 
-## Set it up
+## The solution
 
-Choose the installer or the manual steps below. Run as your desktop user on Omarchy with WirePlumber 0.5, **without `sudo`**. Both methods restart WirePlumber, briefly interrupting audio.
+Enable PipeWire's built-in dummy AVRCP player through a simple WirePlumber configuration.
 
-### Quick install
+This allows PipeWire to report Bluetooth playback activity to your headphones, helping them determine when to switch audio sources.
+
+- No additional packages.
+- No background scripts.
+- No device-specific configuration.
+- No root privileges required.
+- Easily reversible.
+
+## Quick installation
 
 ```bash
 git clone https://github.com/ukercode/omarchy-bluetooth-multipoint.git
 cd omarchy-bluetooth-multipoint
-bash install.sh
+./install.sh
 ```
 
-The [installer](install.sh) writes the WirePlumber fragment, disables `mpris-proxy.service` if enabled or running, and restarts WirePlumber. Save the previous proxy state if printed for [rollback](#undo-the-workaround). The [mpv plugin](#optional-headset-playpause-controls-for-mpv) is optional and installed separately.
-
-You can rerun the installer with an identical fragment. If the file differs, even by comments, the installer stops before changing services. Review the existing file rather than overwriting it.
-
-Reconnect the headphones to the laptop, select them as the stereo output, and [test the handoff](#test-the-handoff).
+Reconnect your Bluetooth headphones after installation.
 
 ## Manual installation
 
-### 1. Check for an existing Bluetooth media proxy
+Create the WirePlumber configuration directory:
 
 ```bash
-systemctl --user is-enabled mpris-proxy.service
-systemctl --user is-active mpris-proxy.service
+mkdir -p ~/.config/wireplumber/wireplumber.conf.d
 ```
 
-Note both results for rollback. If the proxy is enabled or running, disable it to avoid registering competing Bluetooth players:
+Create the following file:
 
-```bash
-systemctl --user disable --now mpris-proxy.service
-```
+`~/.config/wireplumber/wireplumber.conf.d/60-bluez-dummy-avrcp.conf`
 
-If the unit is missing or already disabled and inactive, skip that command.
+With the following contents:
 
-### 2. Enable the dummy player
-
-```bash
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d"
-mkdir -p "$config_dir"
-cat > "$config_dir/60-bluez-dummy-avrcp.conf" <<'EOF'
+```conf
 monitor.bluez.properties = {
   bluez5.dummy-avrcp-player = true
 }
-EOF
+```
 
+Restart WirePlumber:
+
+```bash
 systemctl --user restart wireplumber.service
 ```
 
-Restarting WirePlumber briefly interrupts audio. Reconnect the headphones to the laptop, leave the phone connected, and select the headphones as the stereo output.
+Reconnect your Bluetooth headphones.
 
-## Test the handoff
+## Testing
 
-1. Play audio on the laptop and confirm you hear it through the headphones.
-2. Pause the laptop. Play something on the phone and confirm you hear it.
-3. Pause the phone. Resume playback on the laptop.
-4. Listen for at least 10 seconds. Audio should return without reconnecting either device.
+With your multipoint headphones connected to both your laptop and smartphone:
 
-To test without mpv’s media-control plugin, close other players and run this with a local audio file. Use the space bar to pause and resume:
+1. Play audio on your laptop.
+2. Pause playback on your laptop.
+3. Play audio on your smartphone.
+4. Pause playback on your smartphone.
+5. Resume playback on your laptop.
+
+Audio should return to your laptop without disconnecting either device.
+
+## How it works
+
+AVRCP (Audio/Video Remote Control Profile) is a Bluetooth protocol used to communicate media controls and playback status between devices.
+
+PipeWire includes a built-in dummy AVRCP player that reports playback status based on Bluetooth audio transport activity.
+
+| Bluetooth audio transport | AVRCP status |
+|---|---|
+| Acquired | PLAYING |
+| Released | STOPPED |
+
+These status notifications can help multipoint headphones determine which connected device is actively playing audio.
+
+The configuration applies to all Bluetooth audio devices in your user session.
+
+## Uninstall
+
+Remove the configuration file:
 
 ```bash
-mpv --no-config --load-scripts=no --no-video /path/to/song.mp3
+rm ~/.config/wireplumber/wireplumber.conf.d/60-bluez-dummy-avrcp.conf
 ```
 
-If audio stays silent, run `wpctl status` and check which output the player is using. Confirm `systemctl --user is-active wireplumber.service` reports `active`, then try a fresh laptop Bluetooth connection.
-
-## Optional: headset play/pause controls for mpv
-
-Audio handoff and playback controls are separate. In our test, plain mpv regained audio, but the headset button didn’t pause it. Installing the MPRIS plugin let the Omarchy desktop control mpv:
+Restart WirePlumber:
 
 ```bash
-omarchy pkg add mpv-mpris
-```
-
-Restart mpv normally, without the test flags above. Both Pause and Play worked with `mpris-proxy.service` still stopped.
-
-## Why this can help
-
-Bluetooth stereo audio (A2DP) and playback status (AVRCP) travel separately. Before the workaround, the headphones accepted stream suspend and start requests even when playback stayed silent.
-
-`mpris-proxy` forwards information from desktop media players that support MPRIS. That worked for Chromium in our tests, but results depended on which players were registered. PipeWire’s dummy player instead reports `PLAYING` when PipeWire acquires the Bluetooth audio transport and `STOPPED` when it releases it.
-
-During the successful phone-to-laptop handoff, we observed `STOPPED` → `PLAYING` over Bluetooth with **no MPRIS players registered** and the proxy stopped. This shows the workaround can work without app integration. It doesn’t establish why the headphones stayed silent before.
-
-**Tradeoff:** The dummy player tracks the Bluetooth connection’s audio activity, not each app’s play/pause state. If another stream keeps the transport open, pausing one app may not produce a status change. Don’t rely on the dummy player for track metadata or per-app controls.
-
-Tested on Omarchy with Intel AX201 Bluetooth, BlueZ 5.88, PipeWire 1.6.12, WirePlumber 0.5.19, Soundcore Q11i headphones, and an Android phone.
-
-## Undo the workaround
-
-Remove the configuration fragment and restart WirePlumber:
-
-```bash
-rm "${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d/60-bluez-dummy-avrcp.conf"
 systemctl --user restart wireplumber.service
 ```
 
-Restore the proxy according to the two results you noted earlier:
-
-| Previous state | Command |
-| --- | --- |
-| Enabled and active | `systemctl --user enable --now mpris-proxy.service` |
-| Enabled but inactive | `systemctl --user enable mpris-proxy.service` |
-| Enabled-runtime and active | `systemctl --user enable --runtime --now mpris-proxy.service` |
-| Enabled-runtime but inactive | `systemctl --user enable --runtime mpris-proxy.service` |
-| Disabled but active | `systemctl --user start mpris-proxy.service` |
-| Disabled and inactive, or missing | None |
-
-Reconnect the headphones to the laptop. The optional mpv plugin works independently of the WirePlumber setting.
+Reconnect your Bluetooth headphones.
 
 ## References
 
-- [WirePlumber Bluetooth configuration](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
-- [PipeWire 1.6.12 Bluetooth implementation](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/bluez5/bluez5-dbus.c) — search for `spa_bt_player_set_state` and `bluez5.dummy-avrcp-player`
-- [mpv-mpris](https://github.com/hoyon/mpv-mpris)
+- [PipeWire](https://pipewire.org/)
+- [WirePlumber Bluetooth Configuration](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
+- [PipeWire Bluetooth Implementation](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/bluez5/bluez5-dbus.c)

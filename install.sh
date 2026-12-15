@@ -1,37 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d"
-config_file="$config_dir/60-bluez-dummy-avrcp.conf"
-config='monitor.bluez.properties = {
+# Omarchy Bluetooth Multipoint
+# Enable PipeWire's built-in dummy AVRCP player.
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d"
+CONFIG_FILE="$CONFIG_DIR/60-bluez-dummy-avrcp.conf"
+
+CONFIG='monitor.bluez.properties = {
   bluez5.dummy-avrcp-player = true
 }'
 
-mkdir -p "$config_dir"
+echo "Omarchy Bluetooth Multipoint"
+echo "----------------------------"
 
-if [[ -e "$config_file" || -L "$config_file" ]]; then
-  if [[ ! -f "$config_file" ]] || ! cmp -s "$config_file" <(printf '%s\n' "$config"); then
-    printf 'Existing configuration differs; review %s before continuing.\n' \
-      "$config_file" >&2
+if [[ $EUID -eq 0 ]]; then
+  echo "Please run this script as your normal user, without sudo."
+  exit 1
+fi
+
+mkdir -p "$CONFIG_DIR"
+
+if [[ -e "$CONFIG_FILE" || -L "$CONFIG_FILE" ]]; then
+  if [[ -f "$CONFIG_FILE" ]] &&
+     cmp -s "$CONFIG_FILE" <(printf '%s\n' "$CONFIG"); then
+    echo "Configuration already installed."
+  else
+    echo "An existing configuration was found:"
+    echo "$CONFIG_FILE"
+    echo "Please review it before continuing."
     exit 1
   fi
 else
-  (set -o noclobber; printf '%s\n' "$config" > "$config_file")
+  echo "Installing WirePlumber configuration..."
+  (set -o noclobber; printf '%s\n' "$CONFIG" > "$CONFIG_FILE")
 fi
 
-proxy=mpris-proxy.service
-enabled=$(systemctl --user is-enabled "$proxy" 2>/dev/null || true)
-active=$(systemctl --user is-active "$proxy" 2>/dev/null || true)
-
-if [[ "$enabled" == enabled || "$enabled" == enabled-runtime || "$active" == active ]]; then
-  printf 'Previous proxy state (save for rollback): %s, %s\n' "$enabled" "$active"
-  if [[ "$enabled" == enabled-runtime ]]; then
-    systemctl --user disable --runtime --now "$proxy"
-  else
-    systemctl --user disable --now "$proxy"
-  fi
-fi
-
+echo "Restarting WirePlumber..."
 systemctl --user restart wireplumber.service
-printf 'Installed %s\nReconnect your headphones and test phone-to-laptop handoff.\n' \
-  "$config_file"
+
+echo
+echo "Installation complete!"
+echo "Reconnect your Bluetooth headphones to apply the changes."
